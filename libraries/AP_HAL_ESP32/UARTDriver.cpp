@@ -17,6 +17,10 @@
 #include <AP_Math/AP_Math.h>
 
 #include "esp_log.h"
+#if defined(HAL_ESP32_USB_SERIAL_JTAG)
+#include "driver/usb_serial_jtag.h"
+#include "driver/usb_serial_jtag_vfs.h"
+#endif
 
 extern const AP_HAL::HAL& hal;
 
@@ -47,6 +51,22 @@ void UARTDriver::_begin(uint32_t b, uint16_t rxS, uint16_t txS)
     if (uart_num < ARRAY_SIZE(uart_desc)) {
         uart_port_t p = uart_desc[uart_num].port;
         if (!_initialized) {
+
+#if defined(HAL_ESP32_USB_SERIAL_JTAG)
+            if (uart_num == 0) {
+                usb_serial_jtag_driver_config_t config = USB_SERIAL_JTAG_DRIVER_CONFIG_DEFAULT();
+                config.rx_buffer_size = RX_BUF_SIZE;
+                config.tx_buffer_size = TX_BUF_SIZE;
+                ESP_ERROR_CHECK(usb_serial_jtag_driver_install(&config));
+                usb_serial_jtag_vfs_use_driver();
+                _readbuf.set_size(RX_BUF_SIZE);
+                _writebuf.set_size(TX_BUF_SIZE);
+                _uart_owner_thd = xTaskGetCurrentTaskHandle();
+                _initialized = true;
+                _baudrate = b;
+                return;
+            }
+#endif
 
             uart_config_t config = {
                 .baud_rate = (int)b,
@@ -79,7 +99,15 @@ void UARTDriver::_begin(uint32_t b, uint16_t rxS, uint16_t txS)
 void UARTDriver::_end()
 {
     if (_initialized) {
-        uart_driver_delete(uart_desc[uart_num].port);
+#if defined(HAL_ESP32_USB_SERIAL_JTAG)
+        if (uart_num == 0) {
+            usb_serial_jtag_vfs_use_nonblocking();
+            usb_serial_jtag_driver_uninstall();
+        } else
+#endif
+        {
+            uart_driver_delete(uart_desc[uart_num].port);
+        }
         _readbuf.set_size(0);
         _writebuf.set_size(0);
     }
@@ -88,6 +116,14 @@ void UARTDriver::_end()
 
 void UARTDriver::_flush()
 {
+#if defined(HAL_ESP32_USB_SERIAL_JTAG)
+    if (uart_num == 0) {
+        _readbuf.clear();
+        while (usb_serial_jtag_read_bytes(_buffer, sizeof(_buffer), 0) > 0) {
+        }
+        return;
+    }
+#endif
     uart_port_t p = uart_desc[uart_num].port;
     uart_flush(p);
 }
@@ -154,6 +190,15 @@ void IRAM_ATTR UARTDriver::_timer_tick(void)
 
 void IRAM_ATTR UARTDriver::read_data()
 {
+#if defined(HAL_ESP32_USB_SERIAL_JTAG)
+    if (uart_num == 0) {
+        int count = usb_serial_jtag_read_bytes(_buffer, sizeof(_buffer), 0);
+        if (count > 0) {
+            _readbuf.write(_buffer, count);
+        }
+        return;
+    }
+#endif
     uart_port_t p = uart_desc[uart_num].port;
     int count = 0;
     do {
@@ -166,6 +211,23 @@ void IRAM_ATTR UARTDriver::read_data()
 
 void IRAM_ATTR UARTDriver::write_data()
 {
+#if defined(HAL_ESP32_USB_SERIAL_JTAG)
+    if (uart_num == 0) {
+        int count = 0;
+        _write_mutex.take_blocking();
+        do {
+            count = _writebuf.peekbytes(_buffer, sizeof(_buffer));
+            if (count > 0) {
+                count = usb_serial_jtag_write_bytes(_buffer, count, 0);
+                if (count > 0) {
+                    _writebuf.advance(count);
+                }
+            }
+        } while (count > 0);
+        _write_mutex.give();
+        return;
+    }
+#endif
     uart_port_t p = uart_desc[uart_num].port;
     int count = 0;
     _write_mutex.take_blocking();

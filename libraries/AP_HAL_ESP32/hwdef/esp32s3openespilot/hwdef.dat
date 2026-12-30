@@ -1,0 +1,75 @@
+define HAL_ESP32_BOARD_NAME "esp32s3openespilot"
+
+# Set to 1 to enable ELRS on SERIAL2; RC_OPTIONS default is in defaults.parm.
+define OPENESPILOT_ELRS_ENABLED 1
+
+# Todo
+# Implement INA219
+# Tests: ELRS, Addresable LED, SBUS, Compass, baro, voltage divider, INA 219, MavLink, RC out  Passed: GPS, Gyro, Accel, WiFi
+
+# SPI bus for the onboard GY-91 (MPU9250 and BMP280)
+#            Host      DMA Channel     MOSI        MISO        SCLK
+ESP32_SPIBUS SPI3_HOST SPI_DMA_CH_AUTO GPIO_NUM_11 GPIO_NUM_13 GPIO_NUM_12
+
+# SPI devices
+#            Name    Bus Device ChipSel      Mode LoSpeed HiSpeed
+ESP32_SPIDEV mpu9250 0   0      GPIO_NUM_10 0    2*MHZ   8*MHZ
+ESP32_SPIDEV bmp280  0   1      GPIO_NUM_9  3    1*MHZ   10*MHZ
+
+IMU Invensense SPI:mpu9250 ROTATION_YAW_270
+define HAL_INS_DEFAULT HAL_INS_MPU9250_SPI
+define INS_MAX_INSTANCES 3
+
+COMPASS AK8963:probe_mpu9250 0 ROTATION_YAW_270
+define AP_COMPASS_AK8963_ENABLED TRUE
+define AP_COMPASS_PROBING_ENABLED 1
+
+BARO BMP280 SPI:bmp280
+define HAL_BARO_ALLOW_INIT_NO_BARO 1
+
+# GPIO4 is ADC1 channel 3. The board divider is 91k/10k.
+ESP32_ADC_PIN ADC_CHANNEL_3 1.0 0
+define HAL_BATT_VOLT_PIN 0
+define HAL_BATT_VOLT_SCALE 10.1
+
+define HAL_ESP32_WIFI 2
+define WIFI_SSID "OpenESPilot"
+define WIFI_PWD "ardupilot123"
+
+# PWM outputs 1-8
+ESP32_RCOUT GPIO_NUM_35
+ESP32_RCOUT GPIO_NUM_36
+ESP32_RCOUT GPIO_NUM_37
+ESP32_RCOUT GPIO_NUM_38
+ESP32_RCOUT GPIO_NUM_39
+ESP32_RCOUT GPIO_NUM_40
+ESP32_RCOUT GPIO_NUM_41
+ESP32_RCOUT GPIO_NUM_42
+
+define HAL_ESP32_RCIN GPIO_NUM_21
+define HAL_ESP32_RMT_RX_PIN_NUMBER GPIO_NUM_21
+
+################################# Remove on prod #################################
+define HAL_ESP32_USB_SERIAL_JTAG 1
+
+# UART0 telemetry, UART1 GPS, UART2 ELRS
+#             PORT        RXPIN        TXPIN
+ESP32_SERIAL  UART_NUM_0  GPIO_NUM_44  GPIO_NUM_43
+ESP32_SERIAL  UART_NUM_1  GPIO_NUM_17  GPIO_NUM_16
+ESP32_SERIAL  UART_NUM_2  GPIO_NUM_7   GPIO_NUM_6
+
+# ELRS receiver is on SERIAL2 (UART_NUM_2).
+define DEFAULT_SERIAL2_PROTOCOL (OPENESPILOT_ELRS_ENABLED ? SerialProtocol_RCIN : SerialProtocol_MAVLink2)
+
+# I2C bus for the onboard battery monitor, expansion header and GPS header
+#             Port       SDA         SCL         SPEED    INTERNAL SOFT
+ESP32_I2CBUS  I2C_NUM_0  GPIO_NUM_48 GPIO_NUM_47 400*KHZ  true     false
+
+# The SD card uses one-bit SDMMC mode on GPIO2/14/15, leaving GPIO4 free for ADC.
+define AP_FILESYSTEM_ESP32_ENABLED 1
+define HAVE_FILESYSTEM_SUPPORT 1
+define HAL_OS_POSIX_IO 1
+define HAL_ESP32_SDMMC 1
+define HAL_ESP32_SDCARD 1
+define LOGGER_MAVLINK_SUPPORT 1
+define HAL_LOGGING_BACKENDS_DEFAULT 1
